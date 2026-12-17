@@ -1,4 +1,5 @@
 import { researchArticles } from './researchArticles';
+import { publishedScheduledArticles } from './scheduledArticles';
 import calorieDeficit from "@/content/blog/calorie-deficit-weight-loss.txt?raw";
 import macroCalculator from "@/content/blog/macro-calculator-weight-loss-muscle-gain.txt?raw";
 import mealPlans from "@/content/blog/1200-1500-calorie-meal-plan-weight-loss.txt?raw";
@@ -67,9 +68,11 @@ export const blogCategories = [
   { name: 'All', slug: 'all', description: 'All blog articles' },
   { name: 'Weight Loss', slug: 'weight-loss', description: 'Tips and guides for safe, sustainable weight loss' },
   { name: 'Nutrition', slug: 'nutrition', description: 'Nutrition science and meal planning' },
+  { name: 'Fitness', slug: 'fitness', description: 'Beginner-friendly exercise plans, mobility, and strength' },
+  { name: 'Healthy Aging', slug: 'healthy-aging', description: 'Sleep, menopause, bone health, and habits for midlife and beyond' },
 ] as const;
 
-export const blogArticles: BlogArticle[] = [
+const existingArticles: BlogArticle[] = [
   ...researchArticles,
   {
     slug: "calorie-deficit-weight-loss",
@@ -827,4 +830,12 @@ export const blogArticles: BlogArticle[] = [
       { question: "Can too much fiber cause bloating?", answer: "Yes, especially if you increase it quickly. Add about 5g per day each week and drink more water to let your gut adjust." }
     ]
   },
+];
+
+// Newest scheduled articles first. A scheduled article that reuses an existing slug
+// replaces that page on its publish date, so the URL keeps its history.
+const scheduledSlugs = new Set(publishedScheduledArticles.map(article => article.slug));
+export const blogArticles: BlogArticle[] = [
+  ...publishedScheduledArticles,
+  ...existingArticles.filter(article => !scheduledSlugs.has(article.slug)),
 ];

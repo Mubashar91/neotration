@@ -124,7 +124,7 @@ For more meal prep strategies, see the [FitJourney USA Meal Prep Beginners Guide
 Yes. Combine Greek yogurt (17g), cottage cheese (14g), eggs (6g each), edamame (17g/cup), lentils (18g/cup), and tofu (10g/3.5 oz). It takes more planning but is very doable.
 
 **Q: Will eating 100g protein help me lose weight?**
-Higher protein intake supports fat loss by increasing satiety and preserving muscle during a calorie deficit. Use the [FitJourney USA Daily Calorie Calculator](/daily-calorie) to set your calorie target alongside your protein goal.
+Higher protein intake supports fat loss by increasing satiety and preserving muscle during a calorie deficit. Use the [FitJourney USA Daily Calorie Calculator](/daily-calorie-calculator) to set your calorie target alongside your protein goal.
 
 **Q: Is 100g protein too much?**
 For most adults, 100g is a moderate, safe intake. Research supports intakes up to 1.6g/kg body weight for active individuals without adverse effects in healthy people.

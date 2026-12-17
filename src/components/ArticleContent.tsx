@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { upcomingSlugs } from '@/data/scheduledArticles';
 
 // A small, safe renderer for our plain-text articles. Raw HTML is never executed.
 export function inlineContent(text: string): ReactNode[] {
@@ -7,6 +8,9 @@ export function inlineContent(text: string): ReactNode[] {
     const link = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
     if (link) {
       const [, label, href] = link;
+      // Links to scheduled articles stay plain text until the target is published.
+      const blogSlug = href.match(/^\/blog\/([^/?#]+)/)?.[1];
+      if (blogSlug && upcomingSlugs.has(blogSlug)) return <Fragment key={index}>{label}</Fragment>;
       if (href.startsWith('/') && !href.startsWith('//')) return <Link key={index} to={href} className="text-primary underline underline-offset-2">{label}</Link>;
       if (/^https?:\/\//.test(href)) return <a key={index} href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2">{label}</a>;
       return <Fragment key={index}>{label}</Fragment>;

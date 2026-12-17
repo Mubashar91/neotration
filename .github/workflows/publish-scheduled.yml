@@ -1,0 +1,109 @@
+# Publishes scheduled blog articles (src/data/scheduledArticles.ts) on their date.
+# Each day shortly after midnight UTC: if an article is due, trigger a Vercel production
+# build, wait until the article is live, then notify IndexNow (Bing, Yandex, Seznam, Naver...).
+# One-time setup: see SCHEDULED-PUBLISHING.md.
+name: Publish scheduled articles
+
+on:
+  schedule:
+    - cron: '7 0 * * *' # 00:07 UTC every day
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Publish date to process (YYYY-MM-DD, UTC). Leave empty for today.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-scheduled
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SITE: https://neotration.vercel.app
+      HOST: neotration.vercel.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find articles due today
+        id: due
+        env:
+          INPUT_DATE: ${{ inputs.date }}
+        run: |
+          DAY="${INPUT_DATE:-$(date -u +%F)}"
+          if ! [[ "$DAY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "::error::Date must look like YYYY-MM-DD, got '$DAY'"
+            exit 1
+          fi
+          SLUGS=$(grep -oP "scheduled\('${DAY}', '\K[^']+" src/data/scheduledArticles.ts | tr '\n' ' ' | xargs || true)
+          echo "day=$DAY" >> "$GITHUB_OUTPUT"
+          echo "slugs=$SLUGS" >> "$GITHUB_OUTPUT"
+          if [ -z "$SLUGS" ]; then
+            echo "No articles scheduled for $DAY."
+          else
+            echo "Due on $DAY: $SLUGS"
+          fi
+
+      - name: Trigger Vercel production build
+        if: steps.due.outputs.slugs != ''
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$VERCEL_DEPLOY_HOOK_URL" ]; then
+            echo "::error::Missing the VERCEL_DEPLOY_HOOK_URL repository secret, so today's articles were not published. See SCHEDULED-PUBLISHING.md."
+            exit 1
+          fi
+          curl -fsS -X POST "$VERCEL_DEPLOY_HOOK_URL" > /dev/null
+          echo "Build triggered."
+
+      - name: Wait until the articles are live
+        if: steps.due.outputs.slugs != ''
+        env:
+          DAY: ${{ steps.due.outputs.day }}
+          SLUGS: ${{ steps.due.outputs.slugs }}
+        run: |
+          # A live scheduled article carries its publish date as dateModified in its JSON-LD.
+          # Checking for it (not just HTTP 200) also works for rewrites of URLs that already exist.
+          for slug in $SLUGS; do
+            url="$SITE/blog/$slug"
+            for attempt in $(seq 1 40); do
+              code=$(curl -s -o page.html -w '%{http_code}' -H 'Cache-Control: no-cache' "$url?check=$(date +%s)" || true)
+              if [ "$code" = "200" ] && grep -q "\"dateModified\":\"${DAY}" page.html; then
+                echo "Live: $url"
+                continue 2
+              fi
+              sleep 30
+            done
+            echo "::error::$url was not live with the new version after 20 minutes. Check the Vercel deployment."
+            exit 1
+          done
+
+      - name: Notify IndexNow
+        if: steps.due.outputs.slugs != ''
+        env:
+          SLUGS: ${{ steps.due.outputs.slugs }}
+        run: |
+          KEY=$(ls public | grep -E '^[0-9a-f]{32}\.txt$' | head -1 | sed 's/\.txt$//')
+          if [ -z "$KEY" ]; then
+            echo "::warning::No IndexNow key file in public/. Skipping IndexNow."
+            exit 0
+          fi
+          URLS=$(for slug in $SLUGS; do echo "$SITE/blog/$slug"; done; echo "$SITE/blog")
+          BODY=$(jq -n --arg host "$HOST" --arg key "$KEY" --arg loc "$SITE/$KEY.txt" \
+            --argjson urls "$(printf '%s\n' "$URLS" | jq -R . | jq -s .)" \
+            '{host: $host, key: $key, keyLocation: $loc, urlList: $urls}')
+          echo "$BODY"
+          code=$(curl -s -o response.txt -w '%{http_code}' -X POST 'https://api.indexnow.org/indexnow' \
+            -H 'Content-Type: application/json; charset=utf-8' --data "$BODY")
+          echo "IndexNow responded $code"
+          cat response.txt || true
+          case "$code" in
+            200|202) echo "Submitted to IndexNow." ;;
+            *) echo "::warning::IndexNow returned $code. The articles are live; search engines will still find them through the sitemap." ;;
+          esac

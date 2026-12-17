@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFile, access } from 'node:fs/promises';
+import { readFile, access, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { articles, paths, render } from '../dist-ssr/prerender.js';
+import { articles, paths, render, publishSchedule, upcomingSlugs, publishCutoff } from '../dist-ssr/prerender.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const expected = ['glp-1-friendly-meal-plan', 'fibermaxxing-meal-plan', 'high-protein-breakfast-meal-prep', 'dense-bean-salad-meal-prep', 'budget-high-protein-meal-prep', 'ninja-creami-protein-ice-cream', 'air-fryer-high-protein-dinners', 'anti-inflammatory-high-protein-meal-plan', 'chicken-potato-meal-prep-bowls', 'no-reheat-high-protein-lunches', 'rotisserie-chicken-meal-prep', 'freezer-meal-prep-weight-loss', 'five-ingredient-high-protein-dinners', 'january-reset-dinner-rotation', 'high-protein-high-fiber-snack-boxes'];
@@ -56,10 +56,41 @@ for (const article of articles) {
   for (const match of html.matchAll(/(?:src|href)="(\/assets\/[^"?#]+)(?:[?#][^"]*)?"/g)) await access(path.join(root, 'dist', match[1]));
 }
 
+// Scheduled publishing: live articles are complete and linked; upcoming ones stay hidden.
+const exists = target => stat(target).then(() => true, () => false);
+let liveScheduled = 0;
+for (const item of publishSchedule) {
+  const route = `/blog/${item.slug}`;
+  const live = item.publishOn <= publishCutoff;
+  if (live || item.rewritesExistingUrl) assert(catalog.has(item.slug), `Scheduled article missing from catalog: ${item.slug}`);
+  if (!live) {
+    if (!item.rewritesExistingUrl) {
+      assert(!catalog.has(item.slug), `Upcoming article published early: ${item.slug}`);
+      assert(!(await exists(path.join(root, 'dist', route, 'index.html'))), `Upcoming article prerendered early: ${route}`);
+      assert(!sitemap.includes(`${site}${route}</loc>`), `Upcoming article in sitemap: ${route}`);
+      assert(!feed.includes(`${site}${route}</link>`), `Upcoming article in feed: ${route}`);
+    }
+    continue;
+  }
+  liveScheduled++;
+  assert(item.content.includes('## Sources'), `Missing visible sources: ${item.slug}`);
+  assert(item.seoDescription.length <= 160, `Meta description over 160 characters: ${item.slug}`);
+  assert(item.faqs?.length >= 3, `Needs at least three FAQs: ${item.slug}`);
+}
+for (const article of articles) {
+  const html = await readFile(path.join(root, 'dist', 'blog', article.slug, 'index.html'), 'utf8');
+  for (const match of article.content.matchAll(/\]\((\/[^)]+)\)/g)) {
+    const target = match[1].split(/[?#]/)[0];
+    const upcoming = upcomingSlugs.has(target.replace(/^\/blog\//, ''));
+    assert(validPaths.has(target) || upcoming, `Broken internal content link: ${article.slug} -> ${match[1]}`);
+    if (upcoming) assert(!html.includes(`href="${target}"`), `Link to an upcoming article is clickable: ${article.slug} -> ${target}`);
+  }
+}
+
 const missing = render('/blog/this-article-does-not-exist');
 assert(missing.head.includes('noindex'), 'Unknown article should be noindex');
 assert(missing.html.includes('Page Not Found'), 'Unknown article should render a useful 404, without throwing');
 const notFound = await readFile(path.join(root, 'dist/404.html'), 'utf8');
 assert(notFound.includes('noindex'), 'Static 404 must be noindex');
 assert(!feed.includes('ultimate-health-journey-2025'), 'Feed must not advertise an unregistered article');
-console.log(`Passed: 15 research topics, ${articles.length} static article pages, metadata/schema parity, internal article links, sitemap/feed, assets, and unknown-article handling.`);
+console.log(`Passed: 15 research topics, ${liveScheduled}/${publishSchedule.length} scheduled articles live (cutoff ${publishCutoff}, ${upcomingSlugs.size} upcoming hidden), ${articles.length} static article pages, metadata/schema parity, internal article links, sitemap/feed, assets, and unknown-article handling.`);

@@ -9,6 +9,7 @@ import { foodData } from '@/data/foodData';
 import { successStories } from '@/data/successStories';
 
 export const articles = blogArticles;
+export { publishSchedule, upcomingSlugs, publishCutoff } from '@/data/scheduledArticles';
 export { articleDate } from '@/lib/articleDate';
 export const staticPaths = ['/', '/calculator', '/weight-loss-calorie-calculator', '/maintenance-calorie-calculator', '/daily-calorie-calculator', '/food', '/blog', '/success-stories', '/about', '/contact', '/privacy', '/terms', '/disclaimer'];
 export const paths = [
